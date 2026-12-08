@@ -62,17 +62,27 @@ function main(): void {
       }
     }
 
-    // Static bearer auth.
+    // Static bearer auth. Accepted via either:
+    //   1. Authorization: Bearer <token>   (standard)
+    //   2. ?token=<token> query parameter  (for clients that configure by URL
+    //      only and cannot send custom headers, e.g. Home Assistant's MCP Client)
     if (authEnabled) {
       const authHeader = req.headers.authorization;
       const raw = typeof authHeader === "string" ? authHeader : undefined;
-      if (!raw || !raw.startsWith("Bearer ") || !constantTimeEquals(raw.slice(7).trim(), config.MCP_AUTH_TOKEN)) {
+      const headerToken = raw?.startsWith("Bearer ") ? raw.slice(7).trim() : undefined;
+      const queryToken = url.searchParams.get("token") ?? undefined;
+      const candidate = headerToken ?? queryToken;
+      if (!candidate || !constantTimeEquals(candidate, config.MCP_AUTH_TOKEN)) {
         res.writeHead(401, {
           "content-type": "application/json",
           "www-authenticate": 'Bearer realm="supermemory-mcp"',
         });
         res.end(JSON.stringify({ error: "unauthorized", error_description: "Missing or invalid bearer token." }));
         return;
+      }
+      // Tokens in query strings are visible to proxies and access logs; note it.
+      if (!headerToken && queryToken) {
+        log.debug("authenticated via query-string token (prefer the Authorization header)");
       }
     }
 

@@ -30,7 +30,7 @@ async function waitForHealth(url: string, timeoutMs = 10_000): Promise<void> {
 }
 
 /** POST a legacy JSON-RPC request and parse the SSE/JSON response. */
-async function rpc(method: string, params: unknown, opts: { token?: string | null } = {}): Promise<any> {
+async function rpc(method: string, params: unknown, opts: { token?: string | null; queryToken?: string } = {}): Promise<any> {
   const headers: Record<string, string> = {
     "content-type": "application/json",
     accept: "application/json, text/event-stream",
@@ -38,7 +38,11 @@ async function rpc(method: string, params: unknown, opts: { token?: string | nul
   };
   const token = opts.token === undefined ? AUTH_TOKEN : opts.token;
   if (token) headers.authorization = `Bearer ${token}`;
-  const res = await fetch(`http://127.0.0.1:${port}/mcp`, {
+  let url = `http://127.0.0.1:${port}/mcp`;
+  if (opts.queryToken !== undefined) {
+    url += `?token=${encodeURIComponent(opts.queryToken)}`;
+  }
+  const res = await fetch(url, {
     method: "POST",
     headers,
     body: JSON.stringify({ jsonrpc: "2.0", id: Date.now(), method, params }),
@@ -115,6 +119,17 @@ describe("health & auth", () => {
 
   it("rejects /mcp with a wrong bearer token", async () => {
     const res = await rpc("tools/list", {}, { token: "wrong" });
+    expect(res.__httpStatus).toBe(401);
+  });
+
+  it("accepts the correct token via ?token= query parameter (no header)", async () => {
+    const res = await rpc("tools/list", {}, { token: null, queryToken: AUTH_TOKEN });
+    expect(res.__httpStatus).toBeUndefined();
+    expect(res.result?.tools?.length).toBe(15);
+  });
+
+  it("rejects a wrong token via ?token= query parameter", async () => {
+    const res = await rpc("tools/list", {}, { token: null, queryToken: "wrong" });
     expect(res.__httpStatus).toBe(401);
   });
 

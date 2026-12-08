@@ -9,7 +9,9 @@ self-hosted Supermemory instance.
 - **Transport:** Streamable HTTP at `/mcp` (serves both the 2026-era protocol
   and 2025-era clients statelessly) + unauthenticated `/healthz`
 - **Auth:** optional static bearer token (`MCP_AUTH_TOKEN`), constant-time
-  comparison; origin allow-list for browser clients
+  comparison, accepted via `Authorization` header **or** a `?token=` query
+  parameter (for URL-only clients like Home Assistant); origin allow-list for
+  browser clients
 
 ## Tools (15)
 
@@ -58,7 +60,7 @@ curl -s http://localhost:3927/healthz
 | `SUPERMEMORY_API_KEY` | **yes** | — | Bearer key for the Supermemory API. Self-hosted keys live in `~/.supermemory/api-key`. |
 | `SUPERMEMORY_BASE_URL` | no | `http://127.0.0.1:6767` | Supermemory API base URL (self-hosted or cloud). |
 | `MCP_PORT` | no | `3927` | Port the HTTP server listens on. |
-| `MCP_AUTH_TOKEN` | no | *(empty)* | Static bearer token protecting `/mcp`. **Strongly recommended.** If empty, the server is open to anyone who can reach it (a loud warning is logged). |
+| `MCP_AUTH_TOKEN` | no | *(empty)* | Static bearer token protecting `/mcp`. **Strongly recommended.** If empty, the server is open to anyone who can reach it (a loud warning is logged). Accepted via `Authorization: Bearer <token>` or `?token=<token>` in the URL. |
 | `MCP_ALLOWED_ORIGINS` | no | `*` | Comma-separated hostnames allowed in the browser `Origin` header (DNS-rebinding protection). `*` disables the check. |
 | `SUPERMEMORY_DEFAULT_NAMESPACE` | no | `sm_project_default` | Namespace used when a tool call doesn't specify one. Namespaces are caller-defined and created on first write. |
 | `LOG_LEVEL` | no | `info` | `debug` \| `info` \| `warn` \| `error`. |
@@ -100,6 +102,17 @@ claude mcp add --transport http supermemory http://your-host:3927/mcp \
   --header "Authorization: Bearer <your MCP_AUTH_TOKEN>"
 ```
 
+**Home Assistant** (Model Context Protocol Client integration): HA can only
+be configured with a URL — no custom headers, and its only auth flow is OAuth
+2.1 — so put the token in the URL instead:
+
+```
+http://your-host:3927/mcp?token=<your MCP_AUTH_TOKEN>
+```
+
+Note that a query-string token can appear in access logs/proxies; prefer the
+`Authorization` header when the client supports it.
+
 **Generic curl smoke test** (legacy 2025-protocol handshake, works statelessly):
 
 ```bash
@@ -115,6 +128,10 @@ curl -X POST http://localhost:3927/mcp \
 - Set `MCP_AUTH_TOKEN` to a long random value (e.g. `openssl rand -hex 32`)
   when exposing the server beyond localhost. Requests without the exact
   bearer token get `401` + `WWW-Authenticate`.
+- The `?token=` query-string fallback exists for clients that cannot send
+  custom headers (e.g. Home Assistant). Query strings are more visible to
+  logs and intermediaries than headers — use it only where needed, and
+  rotate the token if you do.
 - The container runs as non-root, read-only filesystem (tmpfs `/tmp`),
   `cap_drop: ALL`, `no-new-privileges`.
 - The Supermemory API key never leaves the server; clients only ever see the
