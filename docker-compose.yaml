@@ -1,0 +1,28 @@
+services:
+  supermemory-mcp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: supermemory-mcp:0.1.0
+    container_name: supermemory-mcp
+    env_file: .env
+    # Host networking: a self-hosted Supermemory typically binds to 127.0.0.1
+    # only, which is unreachable from a bridge network (host.docker.internal
+    # resolves to the bridge IP, not loopback). With `network_mode: host` the
+    # container can reach http://127.0.0.1:6767 directly, and the MCP endpoint
+    # is published on the host's own interfaces (remote clients hit <host>:MCP_PORT/mcp).
+    network_mode: host
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:${MCP_PORT:-3927}/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
